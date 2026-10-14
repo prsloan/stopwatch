@@ -46,12 +46,17 @@ readings. `System.getTimer()` is a monotonic millisecond counter, so:
 ### Display layout
 
 On the 176px MIP panel, a full `HH:MM:SS` of six digits would force 24px digits
-and cramped strokes. Instead the common case gets the whole screen:
+and cramped strokes. Instead the common case gets the whole panel, while staying
+clear of the top-right sub-screen window:
 
 ```
-      1 2 : 3 4        <- four large seven-segment digits (MM:SS)
-          . 5 6         <- centiseconds, small
-   [ H12 ]              <- hour badge, only after the first hour
+   ┌─────────┐
+   │  1 2 : 3│4      <- four large seven-segment digits (MM:SS)
+   │      . 5│6      <- centiseconds, small
+   │         │
+   │ H12     │       <- hour badge (lower-left), only after the first hour
+   └─────────┘   ▲
+                 └─ sub-screen cutout (top-right quiet zone)
 ```
 
 Hours appear as a small badge only once the stopwatch passes 60 minutes.
@@ -76,8 +81,9 @@ monkey.jungle                   Build configuration
 source/
   StopwatchApp.mc               AppBase entry point; builds model + view + delegate
   StopwatchModel.mc             Timing state (anchored, monotonic)
-  StopwatchView.mc              Layout, refresh cadence, composition
+  StopwatchView.mc              Proportional layout, refresh cadence, composition
   StopwatchDelegate.mc          Button handling
+  ScreenMetrics.mc              Safe-area + proportional sizing + font metrics
   SevenSegmentGlyph.mc          THE FLYWEIGHT: digit -> segment bitmask module
   SevenSegmentRenderer.mc       Stateless segment drawing (7 fillRectangle calls)
   SevenSegmentCell.mc           Tiny per-slot geometry holder
@@ -86,6 +92,44 @@ resources/
   drawables/drawables.xml       Launcher icon definition (+ launcher_icon.svg)
 build.sh                        Build / run helper
 ```
+
+## Proportional layout, the cutout, and typography
+
+No class hardcodes a pixel size. `ScreenMetrics` owns all geometry and resolves
+fractions of the available drawing area to pixels exactly once, in `onLayout`.
+
+### The sub-screen cutout
+
+The Instinct has a small **circular window physically overlaid on the display**.
+On the Instinct 3 Solar it occupies the top-right **35% x 35%** of the canvas
+(measured from the device profile; the other Instinct models are similar,
+~25-39%). `ScreenMetrics` therefore reserves the top-right corner as a quiet
+zone and pushes primary content below it via `contentBandTop()`. Nothing
+important is ever laid out behind the window, and `overlapsSubscreen()` is used
+as a defensive guard in `onLayout` in case the fractions are ever retuned.
+
+That zone is also why the hour badge lives in the **lower-left**, not the corner
+where a watch face would conventionally put it.
+
+### Round and semi-octagon bezels
+
+The safe area is an inscribed square whose factor depends on
+`System.getDeviceSettings().screenShape`:
+
+| Screen shape                     | Safe factor |
+| -------------------------------- | ----------- |
+| `SCREEN_SHAPE_ROUND`             | 0.70        |
+| `SCREEN_SHAPE_SEMI_ROUND`        | 0.80        |
+| `SCREEN_SHAPE_SEMI_OCTAGON`      | 0.88        |
+| `SCREEN_SHAPE_RECTANGLE`         | 0.94        |
+
+### Typography
+
+Text is never placed with hardcoded pixel offsets. The hour badge is anchored
+using `Dc.getFontHeight()` so it aligns flush with the safe square regardless of
+which font the platform substitutes. The big digits are sized by *solving* for
+the digit height that fills the available width and clamping it to the available
+vertical band, so a layout tweak cannot overflow the screen.
 
 ## Prerequisites
 
