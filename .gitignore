@@ -1,0 +1,14 @@
+# Build artifacts
+*.prg
+*.iq
+bin/
+build/
+*.pkg
+
+# macOS
+.DS_Store
+
+# JetBrains / VS Code
+.idea/
+.vscode/*
+!.vscode/settings.json
