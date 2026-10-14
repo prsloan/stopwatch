@@ -2,6 +2,11 @@
 
 A Garmin Connect IQ **watch app** written in Monkey C, targeting Garmin watches.
 
+**Primary target: Instinct 3 Solar (45mm / 50mm)** — the device this app is
+built and sideloaded against. It is a 176x176, 1-bit (black/white) MIP display
+with a semi-octagon shape and no touch input, so the UI is designed around
+physical buttons and monochrome graphics.
+
 This is the initial skeleton ("hello world") project — a standard watch app that
 shows a layout and an example menu. It is a starting point for development.
 
@@ -46,20 +51,26 @@ build.sh                     Build / run helper script
 ## Build & run
 
 ```sh
-./build.sh build            # compile for the default device (fenix7) -> bin/
-./build.sh build fenix7x    # compile for another device
-./build.sh run venu3        # compile and launch in the simulator
-./build.sh devices          # list installed device ids
+./build.sh build                       # compile for the default device -> bin/
+./build.sh build instinct3amoled45mm   # compile for another device
+./build.sh run instinct3solar45mm      # compile and launch in the simulator
+./build.sh devices                     # list installed device ids
 ```
 
-## Adding a target watch
+## Supported devices
 
-Supported products are listed under `<iq:products>` in `manifest.xml`. The device
-must be installed locally (see `./build.sh devices`). Add e.g.:
+Defined under `<iq:products>` in `manifest.xml`:
 
-```xml
-<iq:product id="venu3"/>
-```
+| Device id                 | Notes                                            |
+| ------------------------- | ------------------------------------------------ |
+| `instinct3solar45mm`      | **Primary target** (45mm / 50mm, 176x176, 1-bit) |
+| `instinct3amoled45mm`     | Same form factor, AMOLED                         |
+| `instinct2` / `instinct2s` / `instinct2x` | Same 176x176 semi-octagon family |
+
+All currently-listed devices share the 176x176 semi-octagon screen, so the UI
+scales across them. When adding a device with a different form factor, verify
+the layout in the simulator — the Instinct's 1-bit palette means colour-based
+designs (like the stock Connect IQ templates) will not render as intended.
 
 ## Next steps
 

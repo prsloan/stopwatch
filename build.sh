@@ -3,7 +3,7 @@
 # Build / run helper for the Stopwatch Connect IQ app.
 #
 # Usage:
-#   ./build.sh build   [device]   # compile a .prg (default device: fenix7)
+#   ./build.sh build   [device]   # compile a .prg (default device: instinct3solar45mm)
 #   ./build.sh run     [device]   # compile and launch in the Connect IQ simulator
 #   ./build.sh devices            # list installed device ids
 #
@@ -41,7 +41,7 @@ KEY="${DEVELOPER_KEY:-$ROOT/developer_key.der}"
 
 # --- Arguments -----------------------------------------------------------------
 ACTION="${1:-build}"
-DEVICE="${2:-fenix7}"
+DEVICE="${2:-instinct3solar45mm}"
 
 OUT_DIR="$ROOT/bin"
 mkdir -p "$OUT_DIR"
