@@ -2,6 +2,11 @@ import Toybox.Application;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+//! Application entry point.
+//!
+//! Builds the single `StopwatchModel` and hands it to both the view and the
+//! delegate, so the two share one source of truth without either reaching for a
+//! global.
 class StopwatchApp extends Application.AppBase {
 
     function initialize() {
@@ -18,9 +23,10 @@ class StopwatchApp extends Application.AppBase {
 
     // Return the initial view of your application here
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        return [ new StopwatchView(), new StopwatchDelegate() ];
+        var model = new StopwatchModel();
+        var view = new StopwatchView(model);
+        return [ view, new StopwatchDelegate(model, view) ];
     }
-
 }
 
 function getApp() as StopwatchApp {
