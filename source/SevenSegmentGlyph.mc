@@ -38,17 +38,18 @@ module SevenSegmentGlyph {
     // (Monkey C has no binary literals, so these are written in decimal with the
     // segment letters spelled out beside each entry.)
     const DIGITS = [
-        63,   // 0 = A B C D E F
-        6,    // 1 = B C
-        91,   // 2 = A B   D E   G
-        79,   // 3 = A B C D     G
-        102,  // 4 =   B C     F G
-        109,  // 5 = A   C D   F G
-        125,  // 6 = A   C D E F G
-        7,    // 7 = A B C
-        127,  // 8 = all
-        111   // 9 = A B C D   F G
+        0x3F, // 0: 0011 1111 (A, B, C, D, E, F)
+        0x06, // 1: 0000 0110 (B, C)
+        0x5B, // 2: 0101 1011 (A, B, D, E, G)
+        0x4F, // 3: 0100 1111 (A, B, C, D, G)
+        0x66, // 4: 0110 0110 (B, C, F, G)
+        0x6D, // 5: 0110 1101 (A, C, D, F, G)
+        0x7D, // 6: 0111 1101 (A, C, D, E, F, G)
+        0x07, // 7: 0000 0111 (A, B, C)
+        0x7F, // 8: 0111 1111 (A, B, C, D, E, F, G)
+        0x6F  // 9: 0110 1111 (A, B, C, D, F, G)
     ];
+
 
     //! Look up the segment pattern for a decimal digit (0-9).
     //! Out-of-range values return BLANK rather than throwing, so the renderer
