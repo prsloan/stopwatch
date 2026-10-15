@@ -83,10 +83,6 @@ class StopwatchView extends WatchUi.View {
     private var _smallCells as Array<BoundingBox>? = null;
 
     //! Geometry resolved at layout time, reused on every repaint.
-    private var _bigHeight as Number = 0;
-    private var _bigY as Number = 0;
-    private var _colonX as Number = 0;
-    private var _colonDot as Number = 0;
     private var _hourBadgeX as Number = 0;
     private var _hourBadgeY as Number = 0;
     private var _deviceWidth as Number = 0;
