@@ -3,6 +3,7 @@ import Toybox.Lang;
 import Toybox.Timer;
 import Toybox.WatchUi;
 import Toybox.Math;
+import Toybox.System;
 //! The stopwatch display.
 //!
 //! Layout is entirely proportional: every dimension is a fraction of the
@@ -59,7 +60,7 @@ class StopwatchView extends WatchUi.View {
     const MAX_SEG_LENGTH = 0.15;
 
     //! Height of a small (centisecond) digit, as a fraction of a big digit.
-    const SMALL_HEIGHT_RATIO = 0.36;
+    const SMALL_HEIGHT_RATIO = 0.6;
     //! Stroke thickness of a small digit, relative to its height.
     const SMALL_STROKE_F = 0.16;
     //! Gap between the two small digits, relative to a small digit's height.
@@ -103,6 +104,14 @@ class StopwatchView extends WatchUi.View {
     //! Called once when the view is created. All proportional sizing is resolved
     //! to pixels here so that onUpdate stays free of layout arithmetic.
     function onLayout(dc as Graphics.Dc) as Void {
+        try {
+            doLayout(dc);
+        } catch (ex) {
+            reportError("onLayout", ex);
+        }
+    }
+
+    private function doLayout(dc as Graphics.Dc) as Void {
         //set private variables
         _deviceHeight = dc.getHeight();
         _deviceWidth = dc.getWidth();
@@ -115,7 +124,7 @@ class StopwatchView extends WatchUi.View {
         }
         // --- Resolve the big digit size 
         var digitHeight = (segmentLength*2)+_segGap;
-        var centeringFactor = 15; //yeah, need TODO this programattically. 
+        var centeringFactor = 5; //yeah, need TODO this programattically. 
         //top right corner on insight devices needed to be accounted for, if no subsceen, we want the numbers
         //in the center, so the y value would be center-segment length. 
         // TODO tweek this some
@@ -131,7 +140,7 @@ class StopwatchView extends WatchUi.View {
         for(var i=0; i<bigDigitBoundingBoxes.size(); i++){
             //there needs to be a bigger gap between two and 3 because of the colon
             // = to the digitgap*2+colonwidth(which should == digitgap??)
-            var offset = i>=2? digitGap*3:0;
+            var offset = i>=2? digitGap*2:0;
             //set the points left to right
             bigDigitBoundingBoxes[i] = new BoundingBox();
             bigDigitBoundingBoxes[i].width = segmentLength;
@@ -139,8 +148,26 @@ class StopwatchView extends WatchUi.View {
             bigDigitBoundingBoxes[i].x = bandLeft + (i*(segmentLength+digitGap))+offset;
             bigDigitBoundingBoxes[i].y = bandTop; //boring, right?
         }//end for  
+        //the far right of the big numbers
+        var endBigX =bigDigitBoundingBoxes[3].x + bigDigitBoundingBoxes[3].width;
+        var littleStart = endBigX + digitGap*2;
+        var lilDigitBoundingBoxes = new Array<BoundingBox>[2];
+        //Math ops with a Float (ratios, .4) yield Floats; `as Number` is only a cast,
+        //it doesn't convert. Use .toNumber() so the cells hold real Numbers.
+        var smallWidth = Math.round(segmentLength*SMALL_HEIGHT_RATIO);
+        var smallHeight = Math.round(digitHeight*SMALL_HEIGHT_RATIO);
+        var smallTop = Math.round(bandTop + .4*digitHeight);
+        for(var i=0; i<lilDigitBoundingBoxes.size(); i++){
+            //set the points left to right
+            lilDigitBoundingBoxes[i] = new BoundingBox();
+            lilDigitBoundingBoxes[i].width = smallWidth;
+            lilDigitBoundingBoxes[i].height = smallHeight;
+            lilDigitBoundingBoxes[i].x = Math.floor(littleStart + i*(smallWidth+digitGap));
+            lilDigitBoundingBoxes[i].y = smallTop;
+        }//end for
 
         _bigCells = bigDigitBoundingBoxes;
+        _smallCells = lilDigitBoundingBoxes;
 
     }
 
@@ -158,48 +185,61 @@ class StopwatchView extends WatchUi.View {
 
     //! Repaint the elapsed time.
     function onUpdate(dc as Graphics.Dc) as Void {
-        var bigCells = _bigCells;
-        //var smallCells = _smallCells;
-        if (bigCells == null) {
-            return;
-        }
+        try{
 
-        // Repaint the background. On a 1-bit MIP display this is BLACK/WHITE.
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
-        dc.clear();
+     
+            var bigCells = _bigCells;
+            //var smallCells = _smallCells;
+            if (bigCells == null) {
+                return;
+            }
 
-        var on = Graphics.COLOR_WHITE;
-        var off = Graphics.COLOR_BLACK;
+            // Repaint the background. On a 1-bit MIP display this is BLACK/WHITE.
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+            dc.clear();
 
-        var hms = _model.hms();
-        var hours = hms[0];
-        var minutes = hms[1];
-        var seconds = hms[2];
+            var hms = _model.hms();
+            var hours = hms[0];
+            var minutes = hms[1];
+            var seconds = hms[2];
+            var cs = _model.centiseconds();
 
-        // Draw Big MM:SS. n
-        _renderer.drawDigit(dc, _bigCells[0], (minutes/10)%10 as Number);
-        _renderer.drawDigit(dc, _bigCells[1], (minutes)%10 as Number);
-        _renderer.drawDigit(dc, _bigCells[2], (seconds/10)%10 as Number);
-        _renderer.drawDigit(dc, _bigCells[3], (seconds)%10 as Number);
+            // Draw Big MM:SS. n
+            _renderer.drawDigit(dc, _bigCells[0], (minutes/10)%10 as Number);
+            _renderer.drawDigit(dc, _bigCells[1], (minutes)%10 as Number);
+            _renderer.drawDigit(dc, _bigCells[2], (seconds/10)%10 as Number);
+            _renderer.drawDigit(dc, _bigCells[3], (seconds)%10 as Number);
+            _renderer.drawDigit(dc, _smallCells[0], (cs/10)%10 as Number);
+            _renderer.drawDigit(dc, _smallCells[1], (cs)%10 as Number);
 
-        //draw ms hand
+            //draw ms hand
+            
+
+            // Colon between minutes and seconds. (Might refactor, only needs to be drawn once)
+            //_renderer.drawColon(dc, _colonX, _bigY, _bigHeight, _colonDot, on);
+
+            // Small centiseconds.
         
+            if(topRightBoundingBox){
+                drawSmallHand(topRightBoundingBox, cs as Float, dc);
+            }
+            
+            //drawSmallPair(dc, smallCells, cs, on, off);
 
-        // Colon between minutes and seconds. (Might refactor, only needs to be drawn once)
-        _renderer.drawColon(dc, _colonX, _bigY, _bigHeight, _colonDot, on);
-
-        // Small centiseconds.
-        var cs = _model.centiseconds();
-        if(topRightBoundingBox){
-            drawSmallHand(topRightBoundingBox, cs as Float, dc);
+            // Hour badge: only once the stopwatch has passed an hour.
+            if (hours > 0) {
+                drawHourBadge(dc, hours);
+            }
+        }//end try
+        catch (ex) {
+            reportError("onUpdate", ex);
         }
-        
-        //drawSmallPair(dc, smallCells, cs, on, off);
+    }
 
-        // Hour badge: only once the stopwatch has passed an hour.
-        if (hours > 0) {
-            drawHourBadge(dc, hours);
-        }
+    //! Print the failure (and stack trace) to the simulator console.
+    private function reportError(where as String, ex as Lang.Exception) as Void {
+        System.println("ERROR in " + where + ": " + ex.getErrorMessage());
+        ex.printStackTrace();
     }
 
      private function getComponentEndpoint(centerX as Number, centerY as Number, radius as Float, centiseconds as Float) as Array<Number> {
