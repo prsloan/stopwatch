@@ -46,6 +46,10 @@ class StopwatchView extends WatchUi.View {
     //! shorter edge, so content never kisses the bezel or the cutout.
     const BAND_INSET_F = 0.02;
 
+    //! Clearance between the sub-screen window's height and the top of the
+    //! digits, as a fraction of the screen width (15 px on a 176 px display).
+    const SUBSCREEN_GAP_F = 0.085;
+
     //! Width of a large digit relative to its height (classic seven-segment
     //! proportions are a little taller than wide).
     const BIG_ASPECT = 0.50;
@@ -76,15 +80,12 @@ class StopwatchView extends WatchUi.View {
     private var _renderer as SevenSegmentRenderer;
     private var _timer as Timer.Timer? = null;
 
-    //! Cells for the big digit slots: [M1 M2 S1 S2]. Allocated once in onLayout.
-    private var _bigCells as Array<BoundingBox>? = null;
-
-    //! Cells for the centisecond pair: [C1 C2].
-    private var _smallCells as Array<BoundingBox>? = null;
+    //! Prebuilt segment polygons per digit slot, built once in onLayout so
+    //! repainting never recomputes geometry. Big: [M1 M2 S1 S2]; small: [C1 C2].
+    private var _bigShapes as Array? = null;
+    private var _smallShapes as Array? = null;
 
     //! Geometry resolved at layout time, reused on every repaint.
-    private var _hourBadgeX as Number = 0;
-    private var _hourBadgeY as Number = 0;
     private var _deviceWidth as Number = 0;
     private var _deviceHeight as Number = 0;
     private var _segGap as Number = 1; //gap between segments defaulted to one.
@@ -108,63 +109,79 @@ class StopwatchView extends WatchUi.View {
     }
 
     private function doLayout(dc as Graphics.Dc) as Void {
-        //set private variables
         _deviceHeight = dc.getHeight();
         _deviceWidth = dc.getWidth();
-        var safeWidth = _deviceWidth-4; //2px buffer on each side, doesn't need to be %
-        var segmentLength = Math.floor(MAX_SEG_LENGTH*safeWidth) as Number;
-        var digitGap = Math.floor(BIG_GAP_F*segmentLength) as Number;
-        //set the bounding box for the subscreen if it exists.
         if (hasSubscreen){
             topRightBoundingBox = WatchUi.getSubscreen();
         }
-        // --- Resolve the big digit size 
-        var digitHeight = (segmentLength*2)+_segGap;
-        var centeringFactor = 5; //yeah, need TODO this programattically. 
-        //top right corner on insight devices needed to be accounted for, if no subsceen, we want the numbers
-        //in the center, so the y value would be center-segment length. 
-        // TODO tweek this some
-        var bandTop = hasSubscreen? (topRightBoundingBox.height + 15) : (_deviceHeight/2) - MAX_SEG_LENGTH;
-        // set the left starting point of the number band
-        var bandLeft = Math.round(_deviceWidth*BAND_INSET_F) + centeringFactor as Number; //TODO check this. 
-        
-        //Create the digit cells -- 4 Bounding Boxes Representing the space 
-        // TODO : since i'm designing this with the instinct in mind, the math is all different for non
-        //instinct devices. It will probably need something more like a decorator to instantiate per model 
-        // i'll think about this.
+
+        // --- Safe width: how wide the whole readout may be on this screen shape.
+        var safeFactor = SAFE_FACTOR_RECTANGLE;
+        var shape = System.getDeviceSettings().screenShape;
+        if (shape == System.SCREEN_SHAPE_ROUND) {
+            safeFactor = SAFE_FACTOR_ROUND;
+        } else if (shape == System.SCREEN_SHAPE_SEMI_ROUND) {
+            safeFactor = SAFE_FACTOR_SEMI_ROUND;
+        } else if (shape == System.SCREEN_SHAPE_SEMI_OCTAGON) {
+            safeFactor = SAFE_FACTOR_SEMI_OCTAGON;
+        }
+        var safeWidth = _deviceWidth * safeFactor;
+
+        // --- Everything below is a multiple of the segment length.
+        // Readout width in segment lengths: 4 big digits + 2 small digits
+        // + 3 pair gaps + colon gap + gap before the small pair + trailing gap.
+        var gapF = BIG_GAP_F;
+        var contentUnits = 4 + 2*SMALL_HEIGHT_RATIO + gapF*8;
+        var segmentLength = (safeWidth / contentUnits).toNumber();
+        var digitGap = (segmentLength * gapF).toNumber();
+        var digitHeight = segmentLength*2 + _segGap;
+        var contentWidth = 4*segmentLength + 2*(segmentLength*SMALL_HEIGHT_RATIO).toNumber() + digitGap*8;
+
+        // --- Placement: horizontally centred; vertically below the sub-screen
+        // window when there is one, otherwise centred on the screen.
+        var bandLeft = ((_deviceWidth - contentWidth) / 2).toNumber();
+        var bandTop = (_deviceHeight - digitHeight) / 2;
+        if (topRightBoundingBox != null) {
+            bandTop = topRightBoundingBox.height + (_deviceWidth * SUBSCREEN_GAP_F).toNumber();
+        }
+
+        // Big digits: [M1 M2 S1 S2], extra gap between M2 and S1 for the colon.
         var bigDigitBoundingBoxes = new Array<BoundingBox>[4];
         for(var i=0; i<bigDigitBoundingBoxes.size(); i++){
-            //there needs to be a bigger gap between two and 3 because of the colon
-            // = to the digitgap*2+colonwidth(which should == digitgap??)
             var offset = i>=2? digitGap*2:0;
-            //set the points left to right
             bigDigitBoundingBoxes[i] = new BoundingBox();
             bigDigitBoundingBoxes[i].width = segmentLength;
             bigDigitBoundingBoxes[i].height = digitHeight;
             bigDigitBoundingBoxes[i].x = bandLeft + (i*(segmentLength+digitGap))+offset;
-            bigDigitBoundingBoxes[i].y = bandTop; //boring, right?
-        }//end for  
-        //the far right of the big numbers
-        var endBigX =bigDigitBoundingBoxes[3].x + bigDigitBoundingBoxes[3].width;
+            bigDigitBoundingBoxes[i].y = bandTop;
+        }
+
+        // Small centisecond pair, to the right of the big digits.
+        var endBigX = bigDigitBoundingBoxes[3].x + bigDigitBoundingBoxes[3].width;
         var littleStart = endBigX + digitGap*2;
+        var smallWidth = (segmentLength*SMALL_HEIGHT_RATIO).toNumber();
+        var smallHeight = (digitHeight*SMALL_HEIGHT_RATIO).toNumber();
+        var smallTop = (bandTop + .4*digitHeight).toNumber();
         var lilDigitBoundingBoxes = new Array<BoundingBox>[2];
-        //Math ops with a Float (ratios, .4) yield Floats; `as Number` is only a cast,
-        //it doesn't convert. Use .toNumber() so the cells hold real Numbers.
-        var smallWidth = Math.round(segmentLength*SMALL_HEIGHT_RATIO);
-        var smallHeight = Math.round(digitHeight*SMALL_HEIGHT_RATIO);
-        var smallTop = Math.round(bandTop + .4*digitHeight);
         for(var i=0; i<lilDigitBoundingBoxes.size(); i++){
-            //set the points left to right
             lilDigitBoundingBoxes[i] = new BoundingBox();
             lilDigitBoundingBoxes[i].width = smallWidth;
             lilDigitBoundingBoxes[i].height = smallHeight;
-            lilDigitBoundingBoxes[i].x = Math.floor(littleStart + i*(smallWidth+digitGap));
+            lilDigitBoundingBoxes[i].x = littleStart + i*(smallWidth+digitGap);
             lilDigitBoundingBoxes[i].y = smallTop;
-        }//end for
+        }
 
-        _bigCells = bigDigitBoundingBoxes;
-        _smallCells = lilDigitBoundingBoxes;
-
+        // Build every digit's polygons once; onUpdate only indexes into them.
+        var bigShapes = new [4];
+        for (var i = 0; i < 4; i++) {
+            bigShapes[i] = _renderer.buildShape(bigDigitBoundingBoxes[i]);
+        }
+        var smallShapes = new [2];
+        for (var i = 0; i < 2; i++) {
+            smallShapes[i] = _renderer.buildShape(lilDigitBoundingBoxes[i]);
+        }
+        _bigShapes = bigShapes;
+        _smallShapes = smallShapes;
     }
 
     //! Called when the view comes to the foreground. Kick off the repaint timer
@@ -181,12 +198,10 @@ class StopwatchView extends WatchUi.View {
 
     //! Repaint the elapsed time.
     function onUpdate(dc as Graphics.Dc) as Void {
-        try{
-
-     
-            var bigCells = _bigCells;
-            //var smallCells = _smallCells;
-            if (bigCells == null) {
+        try{     
+            var bigShapes = _bigShapes;
+            var smallShapes = _smallShapes;
+            if (bigShapes == null || smallShapes == null) {
                 return;
             }
 
@@ -194,22 +209,20 @@ class StopwatchView extends WatchUi.View {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
             dc.clear();
 
-            var hms = _model.hms();
-            var hours = hms[0];
-            var minutes = hms[1];
-            var seconds = hms[2];
-            var cs = _model.centiseconds();
+            // One clock read per frame, so seconds and centiseconds always agree.
+            var ms = _model.elapsedMs();
+            var totalSeconds = ms / 1000;
+            var seconds = totalSeconds % 60;
+            var minutes = (totalSeconds / 60) % 60;
+            var cs = (ms % 1000) / 10;
 
-            // Draw Big MM:SS. n
-            _renderer.drawDigit(dc, _bigCells[0], (minutes/10)%10 as Number);
-            _renderer.drawDigit(dc, _bigCells[1], (minutes)%10 as Number);
-            _renderer.drawDigit(dc, _bigCells[2], (seconds/10)%10 as Number);
-            _renderer.drawDigit(dc, _bigCells[3], (seconds)%10 as Number);
-            _renderer.drawDigit(dc, _smallCells[0], (cs/10)%10 as Number);
-            _renderer.drawDigit(dc, _smallCells[1], (cs)%10 as Number);
-
-            //draw ms hand
-            
+            // Big MM:SS, then small centiseconds.
+            _renderer.drawDigit(dc, bigShapes[0], minutes / 10);
+            _renderer.drawDigit(dc, bigShapes[1], minutes % 10);
+            _renderer.drawDigit(dc, bigShapes[2], seconds / 10);
+            _renderer.drawDigit(dc, bigShapes[3], seconds % 10);
+            _renderer.drawDigit(dc, smallShapes[0], cs / 10);
+            _renderer.drawDigit(dc, smallShapes[1], cs % 10);
 
             // Colon between minutes and seconds. (Might refactor, only needs to be drawn once)
             //_renderer.drawColon(dc, _colonX, _bigY, _bigHeight, _colonDot, on);
@@ -220,12 +233,6 @@ class StopwatchView extends WatchUi.View {
                 drawSmallHand(topRightBoundingBox, cs as Float, dc);
             }
             
-            //drawSmallPair(dc, smallCells, cs, on, off);
-
-            // Hour badge: only once the stopwatch has passed an hour.
-            if (hours > 0) {
-                drawHourBadge(dc, hours);
-            }
         }//end try
         catch (ex) {
             reportError("onUpdate", ex);
@@ -265,14 +272,6 @@ class StopwatchView extends WatchUi.View {
         dc.fillPolygon(points);
 
 
-    }
-
-    //! Draw the small hour badge, positioned from its measured text metrics so
-    //! it aligns flush with the safe square regardless of font.
-    private function drawHourBadge(dc as Graphics.Dc, hours as Number) as Void {
-        var text = "H" + hours.toString();
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
-        dc.drawText(_hourBadgeX, _hourBadgeY, Graphics.FONT_TINY, text, Graphics.TEXT_JUSTIFY_LEFT);
     }
 
     //! Start, stop, or restart the repaint timer to match the model's run state.

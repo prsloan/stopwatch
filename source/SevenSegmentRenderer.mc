@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 
 //! Stateless seven-segment renderer.
 //!
@@ -18,40 +19,51 @@ class SevenSegmentRenderer {
     function initialize() {
     }
 
-    //! Draw one seven-segment digit described by `pattern`.
+    //! Build the seven segment polygons for one digit cell, in A..G order (the
+    //! same order as the `SEG_*` bits, so segment `i` is lit when bit `i` is set).
     //!
-    //! On the Instinct 3's 1-bit display the only reliable colours are BLACK and
-    //! WHITE. `on` is the lit colour, `off` the unlit colour (used to keep the
-    //! cell opaque so a previous digit never bleeds through).
-    function drawDigit(dc as Graphics.Dc, cell as BoundingBox, digit as Number) as Void {
+    //! The geometry depends only on the cell, never on the digit shown, so call
+    //! this once per cell at layout time and reuse the result on every repaint.
+    //! Points are rounded to whole-pixel Numbers here (Floats are boxed objects
+    //! and would be re-allocated by every `fillPolygon` otherwise).
+    function buildShape(cell as BoundingBox) as Array {
         var x = cell.x;
         var y = cell.y;
         var w = cell.width-1;
         var h = cell.height;
-        var m = .5*h as Number; //middle
-        var H = .1*h as Number; //thickness of a segment
-        var s = .5*H as Number;
-        var pattern = SevenSegmentGlyph.forDigit(digit);
-        var on = Graphics.COLOR_WHITE;
-        var off = Graphics.COLOR_BLACK;
+        var m = .5*h; //middle
+        var H = .1*h; //thickness of a segment
+        var s = .55*H; //half-thickness of the middle bar; 
 
-        //initialize polygon map
-        var top = [[x+1,y],[x+w-1,y],[x+w-H-1,y+H-1],[x+H+1,y+H-1]]; //A
-        var rightTop = [[x+w,y+1],[x+w,y+m-1],[x+w-H,y+m-H-1],[x+w-H,y+H+1]]; //B
-        var bottomRight =[[x+w, y+m+1],[x+w,y+h-1],[x+w-H,y+h-H-1],[x+w-H,y+m+H+1]]; //C
-        var bottom = [[x+w-1,y+h],[x+1, y+h],[x+H+1,y+h-H+1],[x+w-H-1,y+h-H+1]]; //D
-        var bottomLeft = [[x,y+h-1],[x,y+m+1],[x+H-1,y+m+H+1],[x+H-1,y+h-H-1]]; //E
-        var leftTop = [[x,y+1],[x+H,y+H+1],[x+H,y+m-H-1],[x,y+m-1]]; //F
-        var mid = [[x+1, y+m],[x+H+1,y+m-s+1],[x+w-H-1,y+m-s+1],[x+w-1,y+m],[x+w-H-1,y+m+s-1],[x+H+1,y+m+s-1]];//G
-        //draw it
-        drawSeg(dc, top , SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_A), on, off);
-        drawSeg(dc, rightTop, SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_B), on, off);
-        drawSeg(dc,bottomRight, SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_C), on, off);
-        drawSeg(dc, bottom, SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_D), on, off);
-        drawSeg(dc, bottomLeft, SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_E), on, off);
-        drawSeg(dc, leftTop, SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_F), on, off);
-        drawSeg(dc, mid , SevenSegmentGlyph.isLit(pattern, SevenSegmentGlyph.SEG_G), on, off);
-        
+        var top = [pt(x+1,y),pt(x+w-1,y),pt(x+w-H-1,y+H-1),pt(x+H+1,y+H-1)]; //A
+        var rightTop = [pt(x+w,y+1),pt(x+w,y+m-1),pt(x+w-H,y+m-H-1),pt(x+w-H,y+H+1)]; //B
+        var bottomRight = [pt(x+w,y+m+1),pt(x+w,y+h-1),pt(x+w-H,y+h-H-1),pt(x+w-H,y+m+H+1)]; //C
+        var bottom = [pt(x+w-1,y+h),pt(x+1,y+h),pt(x+H+1,y+h-H+1),pt(x+w-H-1,y+h-H+1)]; //D
+        var bottomLeft = [pt(x,y+h-1),pt(x,y+m+1),pt(x+H-1,y+m+H+1),pt(x+H-1,y+h-H-1)]; //E
+        var leftTop = [pt(x,y+1),pt(x+H,y+H+1),pt(x+H,y+m-H-1),pt(x,y+m-1)]; //F
+        var tip = 2;
+        var mid = [pt(x+tip,y+m),pt(x+tip+s,y+m-s),pt(x+w-tip-s,y+m-s),pt(x+w-tip,y+m),
+                   pt(x+w-tip-s,y+m+s),pt(x+tip+s,y+m+s)]; //G
+        return [top, rightTop, bottomRight, bottom, bottomLeft, leftTop, mid];
+    }
+
+    //! Draw one digit from a shape built by `buildShape`.
+    //!
+    //! Only lit segments are filled: the caller clears the frame to black first,
+    //! so painting unlit segments would just be wasted work on every repaint.
+    function drawDigit(dc as Graphics.Dc, shape as Array, digit as Number) as Void {
+        var pattern = SevenSegmentGlyph.forDigit(digit);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        for (var i = 0; i < 7; i++) {
+            if ((pattern & (1 << i)) != 0) {
+                dc.fillPolygon(shape[i]);
+            }
+        }
+    }
+
+    //! A whole-pixel point.
+    private function pt(x as Numeric, y as Numeric) as Array<Number> {
+        return [Math.round(x).toNumber(), Math.round(y).toNumber()];
     }
 
     //! Draw the separator colon (two dots) between the minutes and seconds
@@ -62,12 +74,5 @@ class SevenSegmentRenderer {
         var lowerY = y + height / 2 + height / 5;
         dc.fillRectangle(x - dotSize / 2, upperY, dotSize, dotSize);
         dc.fillRectangle(x - dotSize / 2, lowerY, dotSize, dotSize);
-    }
-
-    //! Draw a single segment as a filled rectangle.
-    private function drawSeg(dc as Graphics.Dc, points as Lang.Array<Graphics.Point2D>, lit as Boolean, on as Graphics.ColorType, off as Graphics.ColorType) as Void {
-        var color = lit ? on : off;
-        dc.setColor(color, color);
-        dc.fillPolygon(points);
     }
 }
